@@ -1,36 +1,138 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# VisualMatch — Visual Product Matcher
 
-## Getting Started
+> Upload any image or paste a product URL and instantly find the most visually similar products from a catalog of 200 items — powered by CLIP semantic embeddings + hybrid scoring.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## ✨ Features
+
+| Feature | Details |
+|---|---|
+| 🖼 **Image Upload** | Drag-and-drop or click-to-browse (JPG, PNG, WEBP, GIF, max 10 MB) |
+| 🔗 **URL Input** | Paste any publicly accessible image URL or product page URL |
+| 🧠 **CLIP Embeddings** | Semantic visual similarity via `@xenova/transformers` (ViT-B/32) |
+| 🎯 **Object-Type Gating** | 25-type incompatibility matrix prevents cross-category false positives |
+| 🔍 **Smart Filters** | Filter by similarity %, sort by score/price/rating, filter by category |
+| 📱 **Mobile-First** | Fully responsive across all screen sizes |
+| 💀 **Loading States** | Skeleton UI during search for smooth UX |
+| ❌ **Error Handling** | Graceful fallback to tag-based engine if embedding API is unavailable |
+
+---
+
+## 🗂 Project Structure
+
+```
+visual-product-matcher/
+├── src/
+│   ├── app/
+│   │   ├── api/embed-image/route.js   # CLIP embedding API (server-side)
+│   │   ├── layout.jsx                 # Root layout + SEO metadata
+│   │   ├── page.jsx                   # Main page (upload → search → results)
+│   │   └── globals.css                # Global styles
+│   ├── components/
+│   │   ├── Header.jsx                 # Sticky app header
+│   │   ├── ImageUploader.jsx          # Upload (file/URL) + preview
+│   │   ├── ProductCard.jsx            # Individual product card
+│   │   ├── SearchResults.jsx          # Results grid + sort/filter
+│   │   ├── FilterBar.jsx              # Similarity slider + sort + categories
+│   │   └── SkeletonCard.jsx           # Animated loading skeleton
+│   ├── data/
+│   │   ├── products.js                # 200 products with Unsplash images
+│   │   └── embeddings.json            # Pre-computed 512-dim CLIP embeddings
+│   └── lib/
+│       └── similarity.js             # Hybrid similarity engine (v6)
+├── scripts/
+│   └── precompute-embeddings.mjs     # One-time script to regenerate embeddings
+├── next.config.ts
+├── .gitignore
+└── README.md
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+---
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 🚀 Local Setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### Prerequisites
+- Node.js ≥ 18
+- npm ≥ 9
 
-## Learn More
+### Install & Run
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+# 1. Clone the repository
+git clone https://github.com/<your-username>/visual-product-matcher.git
+cd visual-product-matcher
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+# 2. Install dependencies
+npm install
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+# 3. Start the development server
+npm run dev
+```
 
-## Deploy on Vercel
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+> **Note:** The first search request will take 30–60 seconds while the CLIP model (~170 MB) downloads and caches. Subsequent searches are fast (~200 ms).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+---
+
+## 🔬 How Matching Works
+
+### Similarity Engine (v6 — Hybrid CLIP + Object-Type Gating)
+
+**Step 1 — Query Embedding**
+When you upload an image or paste a URL, the app sends it to `/api/embed-image` (Next.js API route). The server runs CLIP ViT-B/32 via `@xenova/transformers` to produce a 512-dimensional semantic embedding.
+
+**Step 2 — Product Embeddings**
+Pre-computed 512-dim CLIP embeddings for all 200 products are stored in `src/data/embeddings.json` (~1.8 MB). These are generated once using `npm run embed:products`.
+
+**Step 3 — Hybrid Scoring**
+
+```
+score = 0.55 × (calibrated_CLIP × object_type_compatibility)
+      + 0.25 × same_object_type_bonus
+      + 0.15 × semantic_tag_similarity
+      + 0.05 × category_hint
+```
+
+**Object-Type Gating** — The engine classifies each product and the query into one of 25 fine-grained visual types (`flying_drone`, `display_screen`, `audio_speaker`, `racket_sport`, etc.) and applies an incompatibility multiplier:
+- `drone ↔ monitor` → ×0.12 (12% of CLIP score counts)
+- `racket ↔ speaker` → ×0.08
+- `same type` → ×1.00
+
+**Score Calibration** — Raw CLIP cosines are floored at 0.25 (the "style noise floor" shared by studio product photos) via `(raw - 0.25) / 0.55`.
+
+**Deduplication** — Products with embedding cosine > 0.96 are deduplicated; only the highest-scoring one appears.
+
+**Fallback** — If the embedding API is unavailable, the engine falls back to a tag-only cosine similarity with the same object-type gating.
+
+---
+
+## 🛠 Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 16 (App Router) |
+| Styling | Vanilla CSS |
+| Font | Inter (Google Fonts) |
+| Images | Unsplash CDN |
+| ML Model | CLIP ViT-B/32 via `@xenova/transformers` |
+| Deployment | Vercel / Local |
+
+---
+
+## 📦 Regenerate Product Embeddings
+
+If you add new products to `src/data/products.js`:
+
+```bash
+npm run embed:products
+```
+
+This downloads the CLIP model (cached after first run) and generates a new `embeddings.json`.
+
+---
+
+## 📄 License
+
+MIT
